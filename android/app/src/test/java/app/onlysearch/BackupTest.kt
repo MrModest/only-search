@@ -35,6 +35,13 @@ class BackupTest {
         assertEquals(emptyMap<String, Any>(), parseBackup(json))
     }
 
+    @Test fun searchOnboardingIsDeviceOnly() {
+        val json = backupJson(mapOf("hasSearched" to true, "set.labels" to false))
+        assertFalse(JSONObject(json).getJSONObject("prefs").has("hasSearched"))
+        assertEquals(mapOf("set.labels" to false), parseBackup(json))
+        assertEquals(emptyMap<String, Any>(), parseBackup(wrap("""{"hasSearched":{"t":"b","v":true}}""")))
+    }
+
     @Test fun rejectsForeignFiles() {
         assertThrows(IllegalArgumentException::class.java) { parseBackup("""{"app":"other","prefs":{}}""") }
         assertThrows(IllegalArgumentException::class.java) { parseBackup("""{"prefs":{}}""") }
