@@ -99,6 +99,7 @@ internal fun SearchScreen(apps: Apps, query: String, onSettings: (String) -> Uni
     LaunchedEffect(Unit) {
         snapshotFlow { currentQuery }.collectLatest { q ->
             if (q.isBlank()) { calc = null; return@collectLatest }
+            if (!prefs.hasSearched) prefs.hasSearched = true
             val t0 = System.nanoTime()
             val expr = if (prefs.anyDecimal) anyDecimal(q.trim()) else q.trim()
             // A bare amount shows in the home currency or unit system; when that fails to evaluate, as typed.
@@ -167,7 +168,7 @@ internal fun SearchScreen(apps: Apps, query: String, onSettings: (String) -> Uni
         LazyColumn(Modifier.weight(1f), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(if (query.isBlank()) 22.dp else 18.dp, Alignment.Bottom),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)) {
             if (query.isBlank()) {
-                item(key = "try") {
+                if (!prefs.hasSearched) item(key = "try") {
                     Column(Modifier.animateItem().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Label("Try typing")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

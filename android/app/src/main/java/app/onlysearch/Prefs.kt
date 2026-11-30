@@ -47,6 +47,7 @@ class Prefs(context: Context) {
     var todayCard by P("set.todayCard", false)
 
     // Search & calculator
+    var hasSearched by P("hasSearched", false)
     var calcMath by P("set.calcMath", true)
     var calcUnits by P("set.calcUnits", true)
     var calcCurrency by P("set.calcCurrency", true)
@@ -167,7 +168,7 @@ private fun SharedPreferences.Editor.put(k: String, v: Any?) {
     }
 }
 
-/** Every launcher pref as typed JSON ({"key": {"t": "s|i|l|b|f", "v": …}}), minus cached rates and pending widget adds. */
+/** Every launcher pref as typed JSON ({"key": {"t": "s|i|l|b|f", "v": …}}), minus device-only state. */
 internal fun backupJson(): String = backupJson(prefs.sp.all)
 
 internal fun backupJson(all: Map<String, *>): String {
@@ -190,8 +191,8 @@ internal fun restoreJson(json: String) {
     }
 }
 
-/** Cached rates and widget adds in progress: they belong to this device and run, so backups neither carry nor restore them. */
-private val deviceOnly = setOf("rates", "ratesAt", "pendingWidget", "widgetSpot", "novaWidgets")
+/** Cached rates, widget adds and onboarding: they belong to this device, so backups neither carry nor restore them. */
+private val deviceOnly = setOf("rates", "ratesAt", "pendingWidget", "widgetSpot", "novaWidgets", "hasSearched")
 
 /** The typed values of a backup, minus keys the launcher doesn't read; validates them (and the layout prefs) before anything is written. */
 internal fun parseBackup(json: String): Map<String, Any> {
