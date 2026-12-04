@@ -201,12 +201,13 @@ private fun Hub(apps: Apps, pages: List<Page>, onClose: () -> Unit, onOpen: (Str
         Spacer(Modifier.height(18.dp))
         val q = filter.trim()
         val shown = pages.filter { q.isEmpty() || "${it.title} ${it.subtitle()} ${it.keywords}".contains(q, ignoreCase = true) }
-        if (shown.isEmpty()) Text("Nothing matches “$q”", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
+        val debug = q.isEmpty() || "debug restart launcher kill relaunch process".contains(q, ignoreCase = true)
+        if (shown.isEmpty() && !debug) Text("Nothing matches “$q”", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             shown.groupBy { it.group }.forEach { (group, list) ->
                 Group(group, list.map { p -> { NavRow(p.icon, p.accent, p.title, p.subtitle(), p.content != null) { onOpen(p.id) } } })
             }
-            if (q.isEmpty() || "debug restart launcher kill relaunch process".contains(q, ignoreCase = true)) Group("Debug", listOf({
+            if (debug) Group("Debug", listOf({
                 NavRow(SIc.restart, false, "Restart launcher", "Kill and relaunch the app process", chevron = false) { restartProcess(context) }
             }))
         }
