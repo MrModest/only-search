@@ -205,6 +205,13 @@ private fun Hub(apps: Apps, pages: List<Page>, onClose: () -> Unit, onOpen: (Str
             shown.groupBy { it.group }.forEach { (group, list) ->
                 Group(group, list.map { p -> { NavRow(p) { onOpen(p.id) } } })
             }
+            if (q.isEmpty() || "debug restart launcher kill relaunch process".contains(q, ignoreCase = true)) Group("Debug", listOf({
+                Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { restartProcess(context) }.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+                    Text("Restart launcher", fontSize = 15.sp, lineHeight = 18.sp)
+                    Text("Kill and relaunch the app process", color = Muted, fontSize = 12.sp, lineHeight = 15.sp)
+                }
+            }))
         }
     }
 }
@@ -663,6 +670,13 @@ private fun AccentPicker(onClose: () -> Unit) {
 /** A fresh start after a restore, so no saved screen state (like the shown page) outlives the old layout. */
 private fun restart(context: Context) {
     context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+}
+
+/** Relaunch into a fresh process: queue the home activity, then kill this one. */
+private fun restartProcess(context: Context) {
+    prefs.sp.edit().commit() // waits for queued apply() writes, which a kill would drop
+    restart(context)
+    android.os.Process.killProcess(android.os.Process.myPid())
 }
 
 private val credits = listOf(
