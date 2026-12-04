@@ -20,6 +20,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -151,10 +152,9 @@ fun Launcher(apps: Apps, widgets: Widgets, home: Pair<Int, Boolean>, stopTick: I
     }
     LaunchedEffect(stopTick) { if (stopTick > 0) { closeSearch(); picking = false; drawerBlur = false; drawer.snapTo(0f) } }
     LaunchedEffect(resumeTick) {
-        if (apps.returningFromApp) {
-            apps.returningFromApp = false
-            enter.snapTo(0f); enter.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 300f))
-        }
+        val returning = apps.returningFromApp
+        apps.returningFromApp = false
+        enter.resumeHome(returning)
     }
     BackHandler(searching || picking || editing || drawerOpening) {
         when { picking -> picking = false; searching -> closeSearch(); editing -> editing = false; else -> settleDrawer(false) }
@@ -401,4 +401,10 @@ internal fun Field(value: String, onValue: (String) -> Unit, hint: String, modif
         keyboardActions = KeyboardActions(onGo = { onGo() }),
         decorationBox = { inner -> Box(contentAlignment = if (align == TextAlign.Center) Alignment.Center else Alignment.CenterStart) { if (value.isEmpty()) Text(hint, color = Muted, fontSize = fontSize.sp, maxLines = 1); inner() } },
     )
+}
+
+internal suspend fun Animatable<Float, AnimationVector1D>.resumeHome(returningFromApp: Boolean) {
+    if (returningFromApp) snapTo(0f)
+    // A second resume cancels the previous fade after its returningFromApp flag was consumed.
+    animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 300f))
 }
