@@ -40,11 +40,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.geometry.Size
@@ -54,9 +56,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -189,6 +193,7 @@ internal fun WidgetPreview(
 ) {
     val dnd = LocalDragDrop.current
     val haptic = LocalHapticFeedback.current
+    val builtin = key.startsWith("pb:")
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Sheet).onGloballyPositioned { coords[0] = it }
@@ -211,13 +216,36 @@ internal fun WidgetPreview(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(16.dp)).background(FieldBg)
+            Modifier.fillMaxWidth().then(if (builtin) Modifier else Modifier.height(96.dp)).clip(RoundedCornerShape(16.dp)).background(FieldBg)
                 .border(1.dp, FieldLine, RoundedCornerShape(16.dp)).padding(8.dp),
             contentAlignment = Alignment.Center,
-        ) { sample() }
+        ) {
+            if (builtin) BuiltinPreview(apps, w, h, sample) else sample()
+        }
         Row(Modifier.fillMaxWidth()) {
             Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${w / AppSpan} × ${h / AppSpan}", color = Muted, fontSize = 12.sp, fontFamily = Mono)
         }
     }
+}
+
+/** Measure at the home size before scaling, so text and calendar rows never reflow to the card. */
+@Composable
+private fun BuiltinPreview(apps: Apps, w: Int, h: Int, sample: @Composable () -> Unit) {
+    val dnd = LocalDragDrop.current
+    val grid = apps.pages.getOrNull(apps.currentPage)?.let { dnd.grids[it.id] } ?: return
+    Box(Modifier.layout { measurable, constraints ->
+        // HomeGrid leaves a 2dp inset on each side of a widget.
+        val width = (grid.width / prefs.columns * w.coerceAtMost(prefs.columns) - 4.dp.toPx()).roundToInt().coerceAtLeast(1)
+        val height = (grid.height / prefs.rows * h.coerceAtMost(prefs.rows) - 4.dp.toPx()).roundToInt().coerceAtLeast(1)
+        val placeable = measurable.measure(Constraints.fixed(width, height))
+        val scale = minOf(1f, constraints.maxWidth.toFloat() / width)
+        layout((width * scale).roundToInt(), (height * scale).roundToInt()) {
+            placeable.placeWithLayer(0, 0) {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+        }
+    }) { sample() }
 }
