@@ -58,6 +58,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -135,8 +136,11 @@ fun SettingsScreen(apps: Apps, start: String, onClose: () -> Unit) {
     val back = { if (page == "hub" || page == start) onClose() else page = "hub" }
     BackHandler(onBack = back)
     val current = pages.firstOrNull { it.id == page }
-    if (current?.content != null) SettingsPage(current.title, onBack = back) { current.content.invoke() }
-    else Hub(apps, pages, onClose) { page = it }
+    // The status-bar inset is padded here once, so every page starts below an opaque strip and nothing scrolls under the clock.
+    Box(Modifier.fillMaxSize().background(SettingsBg).statusBarsPadding()) {
+        if (current?.content != null) SettingsPage(current.title, onBack = back) { current.content.invoke() }
+        else Hub(apps, pages, onClose) { page = it }
+    }
 }
 
 private fun settingsPages(apps: Apps, context: Context): List<Page> = listOf(
@@ -179,37 +183,48 @@ private fun Hub(apps: Apps, pages: List<Page>, onClose: () -> Unit, onOpen: (Str
     var filter by remember { mutableStateOf("") }
     val version = remember { versionName(context) }
     val isDefault = remember { isDefaultHome(context) }
-    Column(Modifier.fillMaxSize().background(SettingsBg).imePadding().verticalScroll(rememberScrollState()).systemBarsPadding()
-        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
-        BackButton(onClose, Modifier.offset(x = (-8).dp))
-        Text("Settings", fontSize = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.02).em, modifier = Modifier.padding(vertical = 4.dp))
-        Text(
-            "launcher $version · " + if (isDefault) "set as default ✓" else "set as default →",
-            color = if (isDefault) Muted else Accent, fontSize = 11.sp, fontFamily = Mono,
-            modifier = Modifier.padding(bottom = 16.dp).clickable(enabled = !isDefault) {
-                apps.homeSettings()
-            },
-        )
-        Row(
-            Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp)).background(FieldBg)
-                .border(1.dp, FieldLine, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Ic.search, null, tint = Muted, modifier = Modifier.size(18.dp))
-            Field(filter, { filter = it }, "Search settings", Modifier.weight(1f), autoFocus = false, fontSize = 15) {}
-        }
-        Spacer(Modifier.height(18.dp))
-        val q = filter.trim()
-        val shown = pages.filter { q.isEmpty() || "${it.title} ${it.subtitle()} ${it.keywords}".contains(q, ignoreCase = true) }
-        val debug = q.isEmpty() || "debug restart launcher kill relaunch process".contains(q, ignoreCase = true)
-        if (shown.isEmpty() && !debug) Text("Nothing matches “$q”", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            shown.groupBy { it.group }.forEach { (group, list) ->
-                Group(group, list.map { p -> { NavRow(p.icon, p.accent, p.title, p.subtitle(), p.content != null) { onOpen(p.id) } } })
+    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+        item {
+            Column(Modifier.padding(top = 8.dp)) {
+                BackButton(onClose, Modifier.offset(x = (-8).dp))
+                Text("Settings", fontSize = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.02).em, modifier = Modifier.padding(vertical = 4.dp))
+                Text(
+                    "launcher $version · " + if (isDefault) "set as default ✓" else "set as default →",
+                    color = if (isDefault) Muted else Accent, fontSize = 11.sp, fontFamily = Mono,
+                    modifier = Modifier.padding(bottom = 8.dp).clickable(enabled = !isDefault) {
+                        apps.homeSettings()
+                    },
+                )
             }
-            if (debug) Group("Debug", listOf({
-                NavRow(SIc.restart, false, "Restart launcher", "Kill and relaunch the app process", chevron = false) { restartProcess(context) }
-            }))
+        }
+        // Pinned: the list scrolls underneath, so the opaque background and the padding around the field matter.
+        stickyHeader {
+            Box(Modifier.fillMaxWidth().background(SettingsBg).padding(top = 8.dp, bottom = 10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp)).background(FieldBg)
+                        .border(1.dp, FieldLine, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Ic.search, null, tint = Muted, modifier = Modifier.size(18.dp))
+                    Field(filter, { filter = it }, "Search settings", Modifier.weight(1f), autoFocus = false, fontSize = 15) {}
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(top = 8.dp)) {
+                val q = filter.trim()
+                val shown = pages.filter { q.isEmpty() || "${it.title} ${it.subtitle()} ${it.keywords}".contains(q, ignoreCase = true) }
+                val debug = q.isEmpty() || "debug restart launcher kill relaunch process".contains(q, ignoreCase = true)
+                if (shown.isEmpty() && !debug) Text("Nothing matches “$q”", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    shown.groupBy { it.group }.forEach { (group, list) ->
+                        Group(group, list.map { p -> { NavRow(p.icon, p.accent, p.title, p.subtitle(), p.content != null) { onOpen(p.id) } } })
+                    }
+                    if (debug) Group("Debug", listOf({
+                        NavRow(SIc.restart, false, "Restart launcher", "Kill and relaunch the app process", chevron = false) { restartProcess(context) }
+                    }))
+                }
+            }
         }
     }
 }
