@@ -117,6 +117,7 @@ internal object SIc {
     val look = line("M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3 3h-2a2 2 0 0 0-1.5 3.3A2 2 0 0 1 12 21z M7.5 11h.01 M11 7h.01 M16 8.5h.01")
     val backup = line("M4 14v6h16v-6 M12 3v12 M7 10l5 5 5-5")
     val about = line("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v6 M12 7.5h.01")
+    val restart = line("M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5")
 }
 
 /** One settings page: its hub row, the words it can be found by, and its content. */
@@ -200,37 +201,33 @@ private fun Hub(apps: Apps, pages: List<Page>, onClose: () -> Unit, onOpen: (Str
         Spacer(Modifier.height(18.dp))
         val q = filter.trim()
         val shown = pages.filter { q.isEmpty() || "${it.title} ${it.subtitle()} ${it.keywords}".contains(q, ignoreCase = true) }
-        if (shown.isEmpty()) Text("Nothing matches “$q”", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
+        val debug = q.isEmpty() || "debug restart launcher kill relaunch process".contains(q, ignoreCase = true)
+        if (shown.isEmpty() && !debug) Text("Nothing matches “$q”", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             shown.groupBy { it.group }.forEach { (group, list) ->
-                Group(group, list.map { p -> { NavRow(p) { onOpen(p.id) } } })
+                Group(group, list.map { p -> { NavRow(p.icon, p.accent, p.title, p.subtitle(), p.content != null) { onOpen(p.id) } } })
             }
-            if (q.isEmpty() || "debug restart launcher kill relaunch process".contains(q, ignoreCase = true)) Group("Debug", listOf({
-                Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { restartProcess(context) }.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-                    Text("Restart launcher", fontSize = 15.sp, lineHeight = 18.sp)
-                    Text("Kill and relaunch the app process", color = Muted, fontSize = 12.sp, lineHeight = 15.sp)
-                }
+            if (debug) Group("Debug", listOf({
+                NavRow(SIc.restart, false, "Restart launcher", "Kill and relaunch the app process", chevron = false) { restartProcess(context) }
             }))
         }
     }
 }
 
 @Composable
-private fun NavRow(p: Page, onClick: () -> Unit) {
-    val enabled = p.content != null
+private fun NavRow(icon: ImageVector, accent: Boolean, title: String, subtitle: String, enabled: Boolean = true, chevron: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(if (p.accent) AccentCard else GroupLine), contentAlignment = Alignment.Center) {
-            Icon(p.icon, null, tint = if (p.accent) Accent else Fg, modifier = Modifier.size(18.dp))
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(if (accent) AccentCard else GroupLine), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (accent) Accent else Fg, modifier = Modifier.size(18.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(p.title, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = if (enabled) Fg else Dim)
-            Text(p.subtitle(), color = Muted, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = if (enabled) Fg else Dim)
+            Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(SIc.next, null, tint = Dim, modifier = Modifier.size(16.dp))
+        if (chevron) Icon(SIc.next, null, tint = Dim, modifier = Modifier.size(16.dp))
     }
 }
 
