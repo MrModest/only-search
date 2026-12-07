@@ -46,6 +46,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Shortcut pin requests (Chrome "Add to Home screen" / "Install"). Without it the system says this launcher
+             can't pin and Chrome hides those items. Own empty affinity so it doesn't pull the home task forward. -->
+        <activity
+            android:name=".PinShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
         <!-- Optional; only used if the user turns it on for the "Lock screen" gesture. -->
         <service
             android:name=".LockService"
