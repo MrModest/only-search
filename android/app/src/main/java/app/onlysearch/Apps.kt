@@ -209,10 +209,24 @@ class Apps(private val context: Context) {
     /** Unpins the app wherever it is, or pins it to the current page (or the first one with room). */
     fun toggleHome(app: App) {
         if (onHome(app)) return removeItem(app.key)
+        addToHome(app.key)
+    }
+
+    /** Puts [key] on the current page, or the first one with room. False if every page is full. */
+    private fun addToHome(key: String): Boolean {
         for (p in (listOf(currentPage) + pages.indices).filter { it in pages.indices }) {
             val (x, y) = freeSpot(p, AppSpan, AppSpan, fromBottom = true) ?: continue
-            place(p, Cell(app.key, x, y, AppSpan, AppSpan)); return
+            return place(p, Cell(key, x, y, AppSpan, AppSpan))
         }
+        return false
+    }
+
+    /** Puts shortcuts accepted by [PinShortcutActivity] on home; returns how many found no room. */
+    fun addPendingPins(): Int {
+        val keys = sp.list("pendingPins").distinct()
+        if (keys.isEmpty()) return 0
+        sp.edit { remove("pendingPins") }
+        return keys.count { k -> pages.none { p -> p.items.any { it.key == k } } && !addToHome(k) }
     }
 
     /** Where the next bound widget goes, if it was dropped on a spot; saved like [app.onlysearch.widgets.Widgets.pending]. */

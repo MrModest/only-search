@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { super.onStop(); runCatching { widgets.host.stopListening() }; stopTick.intValue++ }
     override fun onResume() {
         super.onResume(); resumeTick.intValue++
+        if (apps.addPendingPins() > 0) Toast.makeText(this, "No room for this shortcut on home", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch { Soulver.refreshRates() }
     }
 
