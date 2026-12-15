@@ -1,6 +1,8 @@
 # Android build and SoulverCore integration
 
 ## Building
+Use JDK 27 to run Gradle. Java source and Java/Kotlin bytecode target version 26; the Android SDK and desugaring determine which Java APIs are available on each device.
+
 ```sh
 ./setup.sh                                  # once: pinned Swift, Swift SDK for Android, NDK (idempotent, no sudo)
 cd android && ./gradlew assembleRelease     # builds the Swift bridge too

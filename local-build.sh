@@ -9,7 +9,7 @@ if [ "${1:-}" = "--install" ]; then install=1; shift; fi
 
 root=$(cd "$(dirname "$0")" && pwd)
 item=${OP_ITEM:-op://KDev/Only Search}
-export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}
+export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk}
 sdk=~/Library/Android/sdk
 cert=a67aee0ea98c1cbf3f33d81107d6422827eefdb458c009a271a66959fada3cf3 # pinned release signer SHA-256
 

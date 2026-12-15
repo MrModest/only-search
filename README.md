@@ -110,6 +110,8 @@ To go back to your old launcher, open the same Home app setting and choose it ag
 
 ## For developers
 
+Build with JDK 27 and Android SDK command-line tools installed. The app targets Java 26 bytecode; Android API availability still depends on the device and desugaring.
+
 ```sh
 ./setup.sh                                # once: pinned Swift toolchain, Swift SDK for Android, NDK
 cd android && ./gradlew assembleRelease   # also builds the Swift bridge to SoulverCore
