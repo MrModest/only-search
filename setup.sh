@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs, or checks, the pinned toolchain for the Swift bridge: Swift, Swift SDK for Android, NDK.
-# Idempotent, user-level (no sudo). Needs curl and the Android SDK (cmdline-tools' sdkmanager). Run once, then ./gradlew.
+# Idempotent, user-level (no sudo). Needs JDK 27, curl and the Android SDK (cmdline-tools' sdkmanager). Run once, then ./gradlew.
 set -euo pipefail
 . "$(dirname "$0")/bridge/env.sh"
 tmp=$(mktemp -d)
