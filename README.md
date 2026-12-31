@@ -68,7 +68,7 @@ Left to right, top to bottom: home screen, search, a unit conversion, a time zon
 **Home screen**
 - Several home pages with apps, folders and widgets on a grid. Drag things around, resize widgets, and keep your favourites in the dock.
 - Calendar widgets: your next event, a list for today, and a full-page day timeline that draws events to scale. Each widget picks its own calendars.
-- Long-press an app for its shortcuts, info, rename, hide or uninstall.
+- Long-press an app for its shortcuts and info, to change its name or icon, or to hide or uninstall it. Icons can come from an installed icon pack or one of your own images.
 - Pinch in (or long-press the home screen and choose Edit home) to add, reorder or remove pages.
 
 **App drawer**

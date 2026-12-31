@@ -230,6 +230,6 @@ private fun backupType(key: String) = when {
     key in backupInts || key.startsWith("count:") -> "i"
     key == "lastBackup" || key.startsWith("last:") -> "l"
     key in backupBools || key.startsWith("asked.") -> "b"
-    key in backupStrings || listOf("set.g", "label:", "cals:", "range:", "trim:").any(key::startsWith) -> "s"
+    key in backupStrings || listOf("set.g", "label:", "icon:", "cals:", "range:", "trim:").any(key::startsWith) -> "s"
     else -> null
 }

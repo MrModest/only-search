@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
     private fun isNight(c: Configuration) = (c.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     override fun onStart() { super.onStart(); startedAt = SystemClock.uptimeMillis(); widgets.host.startListening() }
-    override fun onStop() { super.onStop(); runCatching { widgets.host.stopListening() }; stopTick.intValue++ }
+    override fun onStop() { super.onStop(); runCatching { widgets.host.stopListening() }; if (!apps.pickingImage) stopTick.intValue++ }
     override fun onResume() {
         super.onResume(); resumeTick.intValue++
         if (apps.addPendingPins() > 0) Toast.makeText(this, "No room for this shortcut on home", Toast.LENGTH_SHORT).show()

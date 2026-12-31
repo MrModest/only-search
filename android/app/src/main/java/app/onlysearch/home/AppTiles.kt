@@ -11,6 +11,7 @@ import app.onlysearch.Fg
 import app.onlysearch.Field
 import app.onlysearch.FieldBg
 import app.onlysearch.Ic
+import app.onlysearch.IconArt
 import app.onlysearch.LaunchSource
 import app.onlysearch.Mono
 import app.onlysearch.Muted
@@ -69,6 +70,8 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -229,17 +232,9 @@ internal fun iconShape(name: String, size: Dp): Shape = when (name) {
 /** App icon in the chosen shape (default: soft square, corner = a third of the side); [ring] marks the long-pressed one. */
 @Composable
 internal fun AppIcon(apps: Apps, app: App, size: Dp, modifier: Modifier = Modifier, ring: Boolean = false) {
-    val bmp = apps.icons[app.key]
-    val shape = iconShape(prefs.iconShape, size)
-    val mono = if (prefs.themedIcons) apps.monoIcons[app.key] else null
-    val ringed = Modifier.size(size).then(if (ring) Modifier.border(2.dp, Accent, shape) else Modifier)
-    val m = ringed.clip(shape)
+    val art = apps.icons[app.key]?.let { IconArt(it, apps.monoIcons[app.key], apps.packed[app.key] == true) }
     Box(modifier) {
-        // Icon-pack icons keep the pack's own shape.
-        if (bmp != null && apps.packed[app.key] == true) Image(bmp, app.label, ringed)
-        // Themed: the app's monochrome layer in the accent colour on a plain tile (Android 13+ apps that ship one).
-        else if (mono != null) Image(mono, app.label, m.background(Tile), colorFilter = ColorFilter.tint(Accent))
-        else if (bmp != null) Image(bmp, app.label, m) else Box(m.background(Tile).border(1.dp, TileLine, shape))
+        IconImage(art, app.label, size, if (ring) Modifier.border(2.dp, Accent, iconShape(prefs.iconShape, size)) else Modifier)
         if (app.user != android.os.Process.myUserHandle()) {
             val context = LocalContext.current
             val badge = remember(app.user) {
@@ -250,6 +245,20 @@ internal fun AppIcon(apps: Apps, app: App, size: Dp, modifier: Modifier = Modifi
             if (badge != null) Image(badge, null, Modifier.offset(size * 0.1f, size * 0.1f).size(size))
         }
     }
+}
+
+/** [art] in the chosen icon shape, or an empty tile while there's none. */
+@Composable
+internal fun IconImage(art: IconArt?, label: String?, size: Dp, modifier: Modifier = Modifier) {
+    val shape = iconShape(prefs.iconShape, size)
+    val m = modifier.size(size)
+    val clipped = m.clip(shape)
+    val mono = if (prefs.themedIcons) art?.mono else null
+    // Icon-pack icons keep the pack's own shape.
+    if (art?.packed == true) Image(art.icon, label, m)
+    // Themed: the app's monochrome layer in the accent colour on a plain tile (Android 13+ apps that ship one).
+    else if (mono != null) Image(mono, label, clipped.background(Tile), colorFilter = ColorFilter.tint(Accent))
+    else if (art != null) Image(art.icon, label, clipped) else Box(clipped.background(Tile).border(1.dp, TileLine, shape))
 }
 
 /** Work-profile badge per user, from the system (the briefcase). */
@@ -281,19 +290,22 @@ internal fun AppPopup(apps: Apps, app: App, anchor: Rect, hint: Boolean, onRemov
     val appear = remember { Animatable(0f) }
     LaunchedEffect(loaded != null) { if (loaded != null) appear.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)) }
     var dragging by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    // Set while the icon picker is open: Back and a tap outside go one step back instead of closing the editor.
+    var stepBack by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val back = { (stepBack ?: onDismiss)() }
     val shape = RoundedCornerShape(22.dp)
-    Popup(popupPositionProvider = FullScreen, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true, clippingEnabled = false)) {
+    Popup(popupPositionProvider = FullScreen, onDismissRequest = back, properties = PopupProperties(focusable = true, clippingEnabled = false)) {
         ProvideTextStyle(TextStyle(fontFamily = Sans, color = Fg)) {
             var root by remember { mutableStateOf<LayoutCoordinates?>(null) }
             Box(Modifier.fillMaxSize().onGloballyPositioned { root = it }.graphicsLayer { alpha = if (dragging) 0f else 1f }) {
                 val r = root?.takeIf { it.isAttached }
                 val a = if (r == null) Rect.Zero else Rect(r.screenToLocal(anchor.topLeft), r.screenToLocal(anchor.bottomRight))
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }.background(Color(0x99000000))
-                    .clickable(interactionSource = null, indication = null, onClick = onDismiss))
+                    .clickable(interactionSource = null, indication = null, onClick = back))
                 if (r == null) return@Box
-                if (renaming) {
-                    RenameCard(apps, app, Modifier.align(Alignment.Center)) { renaming = false; onDismiss() }
+                if (editing) {
+                    EditCard(apps, app, Modifier.align(Alignment.Center), onStepBack = { stepBack = it }) { editing = false; onDismiss() }
                     return@Box
                 }
                 // The pressed icon, lit above the dim.
@@ -313,7 +325,7 @@ internal fun AppPopup(apps: Apps, app: App, anchor: Rect, hint: Boolean, onRemov
                             Row(Modifier.fillMaxWidth()) {
                                 PopupAction(Ic.info, "Info", Fg) { apps.appInfo(app); onDismiss() }
                                 if (hasWidgets) PopupAction(Ic.widgets, "Widgets", Fg) { pickWidgets(app.component.packageName); onDismiss() }
-                                PopupAction(Ic.edit, "Edit", Fg) { renaming = true }
+                                PopupAction(Ic.edit, "Edit", Fg) { editing = true }
                                 val isHidden = app.key in apps.hidden
                                 if (onRemove != null) PopupAction(Ic.close, "Remove", Fg) { onRemove(); onDismiss() }
                                 else PopupAction(Ic.hide, if (isHidden) "Unhide" else "Hide", if (isHidden) Accent else Fg) {
@@ -390,29 +402,52 @@ private fun ShortcutRow(apps: Apps, s: Shortcut, icon: ImageBitmap?, onDragging:
     }
 }
 
+/** Changes the app's name and icon. Nothing is saved until Save (or Reset). */
 @Composable
-private fun RenameCard(apps: Apps, app: App, modifier: Modifier, onDone: () -> Unit) {
+private fun EditCard(apps: Apps, app: App, modifier: Modifier, onStepBack: ((() -> Unit)?) -> Unit, onDone: () -> Unit) {
     var name by remember { mutableStateOf(app.label) }
+    val savedIcon = remember { apps.iconChoice(app.key) }
+    var icon by remember { mutableStateOf(savedIcon) }
+    val art by produceState<IconArt?>(null, icon) { value = apps.iconArt(app, icon) }
+    var picking by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(true) } // the keyboard opens with the card, but not again after picking an icon
+    if (picking) return IconPicker(apps, app, modifier, onStepBack, onClose = { picking = false }) { icon = it; picking = false }
+    fun save() {
+        if (icon != savedIcon) apps.setIcon(app, icon)
+        apps.rename(app, name); onDone()
+    }
+    EditorCard(modifier) {
+        Text("Edit", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.clickable(role = Role.Button) { typing = false; picking = true }.semantics { contentDescription = "Change icon" }) {
+                IconImage(art, null, 48.dp)
+                Icon(Ic.edit, null, tint = OnAccent, modifier = Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(18.dp).background(Accent, CircleShape).padding(3.dp))
+            }
+            Row(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(FieldBg).border(1.5.dp, Accent, RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Field(name, { name = it }, apps.systemLabel(app), Modifier.weight(1f), autoFocus = typing) { save() }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (app.label != apps.systemLabel(app) || savedIcon != null) Text("Reset", color = Accent, fontSize = 14.sp,
+                modifier = Modifier.clip(CircleShape).clickable { if (savedIcon != null) apps.setIcon(app, null); apps.rename(app, ""); onDone() }.padding(horizontal = 10.dp, vertical = 8.dp))
+            Spacer(Modifier.weight(1f))
+            Text("Cancel", color = Muted, fontSize = 14.sp, modifier = Modifier.clip(CircleShape).clickable(onClick = onDone).padding(horizontal = 12.dp, vertical = 8.dp))
+            Box(Modifier.height(38.dp).clip(CircleShape).background(Accent).clickable { save() }.padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center) { Text("Save", color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+/** The card the app editor and its icon picker share. */
+@Composable
+internal fun EditorCard(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier.imePadding().padding(24.dp).fillMaxWidth().shadow(24.dp, shape).background(PopupBg, shape).border(1.dp, PillLine, shape)
             .clickable(interactionSource = null, indication = null) {}.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text("Rename", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).background(FieldBg).border(1.5.dp, Accent, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Field(name, { name = it }, apps.systemLabel(app), Modifier.weight(1f), autoFocus = true) { apps.rename(app, name); onDone() }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (app.label != apps.systemLabel(app)) Text("Reset", color = Accent, fontSize = 14.sp,
-                modifier = Modifier.clip(CircleShape).clickable { apps.rename(app, ""); onDone() }.padding(horizontal = 10.dp, vertical = 8.dp))
-            Spacer(Modifier.weight(1f))
-            Text("Cancel", color = Muted, fontSize = 14.sp, modifier = Modifier.clip(CircleShape).clickable(onClick = onDone).padding(horizontal = 12.dp, vertical = 8.dp))
-            Box(Modifier.height(38.dp).clip(CircleShape).background(Accent).clickable { apps.rename(app, name); onDone() }.padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center) { Text("Save", color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-        }
-    }
+        verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
+    )
 }
 
 @Composable
