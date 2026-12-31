@@ -12,7 +12,7 @@ class BackupTest {
     @Test fun roundTripKeepsEveryType() {
         val all = mapOf("history" to "text\twith\"quotes", "count:a" to 7, "last:a" to (1L shl 40), "set.labels" to true, "pages" to pagesJson,
             "folders" to """{"f:1":{"name":"F","apps":["a"]}}""", "groups" to """[{"name":"G","apps":["a"]}]""", "defaultPage" to 1, "set.appSpan" to 2,
-            "dock" to "a\nb", "label:a" to "A", "cals:w:1" to "1,2", "range:w:1" to "4,20", "trim:w:1" to "0,6", "set.gDown" to "search",
+            "dock" to "a\nb", "label:a" to "A", "icon:p/.C#0" to "pack:p.icons/ic_c", "icon:b" to "img:iVBORw0KGgo=", "cals:w:1" to "1,2", "range:w:1" to "4,20", "trim:w:1" to "0,6", "set.gDown" to "search",
             "asked.p" to true, "lastBackup" to 5L, "seeded" to true, "set.theme" to "dark")
         assertEquals(all, parseBackup(backupJson(all)))
     }

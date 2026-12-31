@@ -7,10 +7,12 @@ import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
@@ -33,7 +35,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.Base64
+import kotlin.math.roundToInt
 
 data class App(val label: String, val component: ComponentName, val user: UserHandle) {
     val key = "${component.flattenToString()}#${user.hashCode()}"
@@ -61,6 +69,28 @@ data class Folder(val name: String, val apps: List<String>)
 
 /** A drawer tab: a named set of app keys. */
 data class AppGroup(val name: String, val apps: List<String>)
+
+/** A rendered app icon. [mono] is the monochrome layer for themed icons; [packed] ones are already shaped, so they aren't clipped. */
+class IconArt(val icon: ImageBitmap, val mono: ImageBitmap?, val packed: Boolean)
+
+/** A custom icon, saved as "icon:<app key>": "app", "pack:<package>/<drawable>" or "img:<base64 PNG>". */
+// ponytail: images sit in the prefs (about 100 KB each at worst) so backups carry them; move them to files if many custom images slow prefs down.
+internal sealed interface IconChoice {
+    /** The app's own icon, even while an icon pack is on. */
+    data object Own : IconChoice
+    data class Pack(val pkg: String, val drawable: String) : IconChoice
+    class Image(val png: ByteArray) : IconChoice
+}
+
+private val PackChoice = Regex("""pack:([\w.]+)/([\w.]+)""")
+
+/** Null for no choice, or one that can't be read: both mean the default icon. */
+internal fun parseIcon(value: String?): IconChoice? = when {
+    value == "app" -> IconChoice.Own
+    value?.startsWith("img:") == true ->
+        runCatching { Base64.getDecoder().decode(value.substring(4)) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let(IconChoice::Image)
+    else -> value?.let(PackChoice::matchEntire)?.destructured?.let { (pkg, drawable) -> IconChoice.Pack(pkg, drawable) }
+}
 
 data class Shortcut(val label: String, val app: App, val info: ShortcutInfo)
 
@@ -117,11 +147,63 @@ class Apps(private val context: Context) {
 
     fun byKey(key: String) = all.firstOrNull { it.key == key }
 
-    private class Loaded(val apps: List<Pair<App, android.content.pm.LauncherActivityInfo>>, val icons: Map<String, ImageBitmap>, val mono: Map<String, ImageBitmap>, val packedKeys: Set<String>, val labels: Map<String, String>)
+    /** [art]: per app key, the custom icon it was rendered for (null = default) and the result. */
+    private class Loaded(val apps: List<Pair<App, LauncherActivityInfo>>, val art: Map<String, Pair<String?, IconArt>>, val labels: Map<String, String>)
+
+    private val scope = MainScope()
+    private val iconPx = (56 * context.resources.displayMetrics.density).toInt()
+
+    /** The app's custom icon as saved (see [IconChoice]), or null. */
+    fun iconChoice(key: String): String? = sp.getString("icon:$key", null)
+
+    /** [app]'s icon for a custom [choice]; without one, or if it can't be drawn, the icon pack's or the app's own. */
+    private fun render(app: App, info: LauncherActivityInfo, choice: String?, packs: MutableMap<String, Result<IconPack>>): IconArt {
+        fun pack(pkg: String) = packs.getOrPut(pkg) { runCatching { IconPack(context, pkg) } }.getOrNull()
+        val custom = parseIcon(choice)
+        when (custom) {
+            is IconChoice.Pack -> pack(custom.pkg)?.icon(custom.drawable, iconPx)?.let { return IconArt(it, null, true) }
+            is IconChoice.Image -> runCatching { squareImage(ImageDecoder.createSource(ByteBuffer.wrap(custom.png)), iconPx) }.getOrNull()
+                ?.let { return IconArt(it.asImageBitmap(), null, false) }
+            else -> {}
+        }
+        if (custom != IconChoice.Own && prefs.iconPack.isNotEmpty()) pack(prefs.iconPack)?.let { p ->
+            (p.icon(p.nameFor(app.component), iconPx) ?: runCatching { p.fallback(info.getIcon(0), iconPx) }.getOrNull())?.let { return IconArt(it, null, true) }
+        }
+        return IconArt(squareIcon(info.getIcon(0), iconPx), monoIcon(info.getIcon(0), iconPx), false)
+    }
+
+    /** Null if the app is gone. */
+    suspend fun iconArt(app: App, choice: String?): IconArt? = withContext(Dispatchers.Default) {
+        launcher.resolveActivity(Intent().setComponent(app.component), app.user)?.let { render(app, it, choice, mutableMapOf()) }
+    }
+
+    private fun show(key: String, art: IconArt) {
+        icons[key] = art.icon
+        if (art.mono != null) monoIcons[key] = art.mono else monoIcons.remove(key)
+        if (art.packed) packed[key] = true else packed.remove(key)
+    }
+
+    /** Saves a custom icon for the app (see [IconChoice]); null goes back to the default one. */
+    fun setIcon(app: App, choice: String?) {
+        sp.edit { if (choice == null) remove("icon:${app.key}") else putString("icon:${app.key}", choice) }
+        scope.launch { iconArt(app, choice)?.let { if (iconChoice(app.key) == choice) show(app.key, it) } }
+    }
+
+    /** A picked image as an icon choice: the middle square, at icon size. Throws if it can't be read. */
+    suspend fun imageChoice(uri: Uri): String = withContext(Dispatchers.IO) {
+        val png = ByteArrayOutputStream().also { squareImage(ImageDecoder.createSource(context.contentResolver, uri), iconPx).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        "img:" + Base64.getEncoder().encodeToString(png.toByteArray())
+    }
+
+    /** The system image picker is open for an icon: leaving home for it must not reset what's on screen. */
+    var pickingImage = false
 
     /** [changed]: packages whose icons must be rendered again (updated, replaced). */
     suspend fun load(changed: Set<String> = emptySet()) {
-        if (changed.isNotEmpty()) listOf(icons, monoIcons, packed).forEach { m -> m.keys.removeAll { it.substringBefore('/') in changed } }
+        if (changed.isNotEmpty()) {
+            val stale = icons.keys.filter { k -> k.substringBefore('/') in changed || iconChoice(k).let { c -> changed.any { c?.startsWith("pack:$it/") == true } } }
+            listOf(icons, monoIcons, packed).forEach { it.keys.removeAll(stale) }
+        }
         val r = withContext(Dispatchers.Default) {
             val users = context.getSystemService(UserManager::class.java).userProfiles
             val labels = mutableMapOf<String, String>()
@@ -130,25 +212,13 @@ class Apps(private val context: Context) {
             }.filter { it.first.component.packageName != context.packageName }
                 .map { (app, info) -> labels[app.key] = app.label; app.copy(label = sp.getString("label:${app.key}", null) ?: app.label) to info }
                 .sortedBy { it.first.label.lowercase() }
-            val size = (56 * context.resources.displayMetrics.density).toInt()
-            val fresh = apps.filter { it.first.key !in icons }
-            val pack = prefs.iconPack.takeIf { it.isNotEmpty() }?.let { runCatching { IconPack(context, it) }.getOrNull() }
-            val fromPack = fresh.mapNotNull { (app, info) ->
-                runCatching { pack?.icon(app.component, size) ?: pack?.fallback(info.getIcon(0), size) }.getOrNull()?.let { app.key to it }
-            }.toMap()
-            Loaded(
-                apps,
-                fresh.associate { (app, info) -> app.key to (fromPack[app.key] ?: squareIcon(info.getIcon(0), size)) },
-                fresh.mapNotNull { (app, info) -> monoIcon(info.getIcon(0), size)?.let { app.key to it } }.toMap(),
-                fromPack.keys,
-                labels,
-            )
+            val packs = mutableMapOf<String, Result<IconPack>>()
+            Loaded(apps, apps.filter { it.first.key !in icons }.associate { (app, info) -> iconChoice(app.key).let { app.key to (it to render(app, info, it, packs)) } }, labels)
         }
         val apps = r.apps
         systemLabels.clear(); systemLabels.putAll(r.labels)
-        r.packedKeys.forEach { packed[it] = true }
-        icons.putAll(r.icons)
-        monoIcons.putAll(r.mono)
+        // An icon changed while this ran is setIcon's to show.
+        r.art.forEach { (key, a) -> if (iconChoice(key) == a.first) show(key, a.second) }
         val live = apps.map { it.first.key }.toSet()
         listOf(icons, monoIcons, packed).forEach { m -> m.keys.retainAll(live) }
         sp.all.forEach { (k, v) -> if (k.startsWith("count:") && v is Int) counts[k.removePrefix("count:")] = v }
@@ -575,6 +645,18 @@ fun squareIcon(d: Drawable, size: Int): ImageBitmap {
         d.setBounds(0, 0, size, size); d.draw(c)
     }
     return bmp.asImageBitmap()
+}
+
+/** The middle square of an image, size × size, decoded no larger than it needs to be. Throws on anything it can't read. */
+internal fun squareImage(source: ImageDecoder.Source, size: Int): Bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+    val w = info.size.width; val h = info.size.height
+    // The short side sets the scale, so an extremely long strip would still decode to a huge bitmap.
+    require(maxOf(w, h) <= 20L * minOf(w, h)) { "Too long and thin" }
+    val scale = size.toFloat() / minOf(w, h)
+    val sw = (w * scale).roundToInt().coerceAtLeast(size); val sh = (h * scale).roundToInt().coerceAtLeast(size)
+    decoder.setTargetSize(sw, sh)
+    decoder.crop = Rect((sw - size) / 2, (sh - size) / 2, (sw + size) / 2, (sh + size) / 2)
+    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
 }
 
 /** Score for fuzzy app matching; null = no match. Higher is better. Returns the matched range for highlighting. */
